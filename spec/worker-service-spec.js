@@ -22,6 +22,22 @@ module.exports = {
       fs.writeFileSync(options.filepath, "started");
       return new Promise(() => {});
     }
+    if (source === "disconnect") {
+      fs.writeFileSync(options.filepath, String(process.pid));
+      process.on("SIGTERM", () => {});
+      setTimeout(() => process.exit(0), 15_000);
+      process.disconnect();
+      return new Promise(() => {});
+    }
+    if (source === "disconnect-when-idle") {
+      fs.writeFileSync(options.filepath + ".pid", String(process.pid));
+      const poll = setInterval(() => {
+        if (!fs.existsSync(options.filepath)) return;
+        clearInterval(poll);
+        setTimeout(() => process.exit(0), 15_000);
+        process.disconnect();
+      }, 10);
+    }
     return "formatted: " + source;
   }
 };
@@ -32,6 +48,57 @@ module.exports = {
   afterEach(() => {
     workerService.terminate();
     fs.rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 50 });
+  });
+
+  async function waitForProcessExit(filePath) {
+    const pid = Number(fs.readFileSync(filePath, "utf8"));
+    if (!Number.isSafeInteger(pid) || pid <= 0) throw new Error("Invalid fixture process ID");
+    await conditionPromise(
+      () => {
+        try {
+          process.kill(pid, 0);
+          return false;
+        } catch (error) {
+          if (error.code === "ESRCH") return true;
+          throw error;
+        }
+      },
+      "the detached Prettier process to exit",
+      5000,
+    );
+  }
+
+  it("rejects all requests on IPC loss and starts a fresh worker", async () => {
+    const engine = workerService.createPrettierService(enginePath);
+    const marker = path.join(directory, "pending.started");
+    const waiting = engine.format("pending", { filepath: marker }).catch((error) => error);
+    await conditionPromise(() => fs.existsSync(marker));
+    const pidFile = path.join(directory, "disconnected.pid");
+    const disconnecting = engine
+      .format("disconnect", { filepath: pidFile })
+      .catch((error) => error);
+
+    expect((await Promise.all([waiting, disconnecting])).map((error) => error.message)).toEqual([
+      "Prettier worker disconnected.",
+      "Prettier worker disconnected.",
+    ]);
+    const [replacement] = await Promise.all([
+      engine.format("replacement", {}),
+      waitForProcessExit(pidFile),
+    ]);
+    expect(replacement).toBe("formatted: replacement");
+  });
+
+  it("retires an idle worker that disconnects while it is still running", async () => {
+    const engine = workerService.createPrettierService(enginePath);
+    const trigger = path.join(directory, "disconnect");
+    expect(await engine.format("disconnect-when-idle", { filepath: trigger })).toBe(
+      "formatted: disconnect-when-idle",
+    );
+
+    fs.writeFileSync(trigger, "disconnect");
+    await waitForProcessExit(trigger + ".pid");
+    expect(await engine.format("replacement", {})).toBe("formatted: replacement");
   });
 
   it("abandons an executing request promptly when aborted and keeps later requests usable", async () => {
