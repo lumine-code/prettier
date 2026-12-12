@@ -175,6 +175,32 @@ describe("Prettier formatting provider", () => {
     expect(readText).not.toHaveBeenCalled();
   });
 
+  it("does not reuse eligibility after a rename back to the original path", async () => {
+    const request = snapshot();
+    expect(await provider.canFormat(editor, request)).toBeTrue();
+    const buffer = editor.getBuffer();
+    buffer.setPath(path.join(path.dirname(fixturePath), "temporary.js"));
+    buffer.setPath(fixturePath);
+    expect(request.isCurrent()).toBeTrue();
+    expect(await provider.formatEntireFile(editor, request)).toBeNull();
+    expect(engine.format).not.toHaveBeenCalled();
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it("does not share one editor's cached eligibility with another split", async () => {
+    const request = snapshot();
+    const split = editor.copy();
+    try {
+      expect(await provider.canFormat(editor, request)).toBeTrue();
+      expect(await provider.formatEntireFile(split, request)).toBeNull();
+      expect(engine.format).not.toHaveBeenCalled();
+      expect(await provider.formatEntireFile(editor, request)).toEqual([]);
+      expect(engine.getFileInfo).toHaveBeenCalledTimes(1);
+    } finally {
+      split.destroy();
+    }
+  });
+
   it("does not materialize a request cancelled after eligibility is cached", async () => {
     const controller = new AbortController();
     const request = {
