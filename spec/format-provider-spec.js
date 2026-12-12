@@ -23,13 +23,15 @@ describe("Prettier formatting provider", () => {
 
   const snapshot = (options = {}) => {
     const text = editor.getText();
+    const buffer = editor.getBuffer();
+    const revision = buffer.getTextRevision();
     const filePath = editor.getPath();
     return Object.freeze({
       text,
       path: filePath,
       reason: "command",
       signal: new AbortController().signal,
-      isCurrent: () => editor.getText() === text && editor.getPath() === filePath,
+      isCurrent: () => buffer.getTextRevision() === revision && editor.getPath() === filePath,
       ...options,
     });
   };
@@ -157,12 +159,60 @@ describe("Prettier formatting provider", () => {
   });
 
   it("uses the supplied snapshot and revision guard without rereading the editor text", async () => {
-    const request = snapshot({ isCurrent: () => true });
+    const input = snapshot();
+    const readSource = jasmine.createSpy("read source").and.returnValue(input.text);
+    const request = {
+      ...input,
+      get text() {
+        return readSource();
+      },
+    };
     const readText = spyOn(editor, "getText").and.callThrough();
     expect(await provider.canFormat(editor, request)).toBe(true);
     expect(await provider.formatEntireFile(editor, request)).toEqual([]);
-    expect(engine.format.calls.mostRecent().args[0]).toBe(request.text);
+    expect(engine.format.calls.mostRecent().args[0]).toBe(input.text);
+    expect(readSource).toHaveBeenCalledTimes(1);
     expect(readText).not.toHaveBeenCalled();
+  });
+
+  it("does not materialize a request cancelled after eligibility is cached", async () => {
+    const controller = new AbortController();
+    const request = {
+      ...snapshot({ signal: controller.signal }),
+      get text() {
+        throw new Error("cancelled source read");
+      },
+    };
+    expect(await provider.canFormat(editor, request)).toBeTrue();
+    const pending = provider.formatEntireFile(editor, request);
+    controller.abort();
+    expect(await pending).toBeNull();
+    expect(engine.format).not.toHaveBeenCalled();
+  });
+
+  it("formats unchanged selections once each through the hub without remapping or diffing", async () => {
+    const hub = (await lumine.packages.activatePackage("code-format")).mainModule;
+    spyOn(require("../lib/format-provider"), "createFormatProvider").and.returnValue(provider);
+    const source = "const a = 1;\r\nconst b = 2;\r\nconst c = 3;\r\n";
+    editor.setText(source);
+    const ranges = [0, 1, 2].map((row) => [
+      [row, 0],
+      [row, 12],
+    ]);
+    editor.setSelectedBufferRanges(ranges);
+    const diff = spyOn(editor.getBuffer(), "getChangesToText").and.callThrough();
+    const remap = spyOn(TextBuffer.prototype, "setTextViaDiff").and.callThrough();
+    const handled = await hub
+      .provideCodeFormatExecutor()
+      .formatEditor(editor, { provider: "prettier" });
+    expect(handled).toBeTrue();
+    expect(engine.format.calls.allArgs().map(([text]) => text)).toEqual([source, source, source]);
+    expect(engine.format.calls.allArgs().map(([, options]) => options.rangeStart)).toEqual([
+      0, 14, 28,
+    ]);
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(remap).not.toHaveBeenCalled();
+    expect(diff).not.toHaveBeenCalled();
   });
 
   it("declines ignored or unsupported files without running the formatter", async () => {
@@ -326,8 +376,10 @@ describe("Prettier formatting provider", () => {
         [2, editor.lineTextForBufferRow(2).length],
       ],
     ];
+    const remap = spyOn(TextBuffer.prototype, "setTextViaDiff").and.callThrough();
     const result = await provider.formatCode(editor, ranges[0], snapshot({ ranges }));
 
+    expect(remap).toHaveBeenCalledTimes(1);
     expect(result.text).toContain("const first = {\n");
     expect(result.text).toContain("const   untouched={b:2}\n");
     expect(result.text).toContain("const last = { c: 3 };\n");
