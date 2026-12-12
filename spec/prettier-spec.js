@@ -111,6 +111,28 @@ describe("prettier", () => {
       }
     });
 
+    it("stops a task when a surviving split with None takes over a targeted path", async () => {
+      const { Task } = require("lumine");
+      const task = { on() {}, terminate: jasmine.createSpy("terminate project formatter") };
+      spyOn(Task, "once").and.returnValue(task);
+      const editor = await lumine.workspace.open();
+      lumine.grammars.assignGrammar(editor, lumine.grammars.nullGrammar);
+      const split = editor.copy();
+      lumine.workspace.getActivePane().splitRight({ items: [split] });
+      try {
+        await lumine.commands.dispatch(workspaceElement, "prettier:format-projects");
+        expect(Task.once).toHaveBeenCalledTimes(1);
+        editor.destroy();
+        expect(task.terminate).not.toHaveBeenCalled();
+        split.getBuffer().setPath(path.join(PROJECT_DIR, "messy.js"));
+        expect(split.getGrammar()).toBe(lumine.grammars.nullGrammar);
+        expect(task.terminate).toHaveBeenCalledTimes(1);
+      } finally {
+        if (!editor.isDestroyed()) editor.destroy();
+        if (!split.isDestroyed()) split.destroy();
+      }
+    });
+
     it("omits closed files associated with None from its worker inputs", async () => {
       const { Task } = require("lumine");
       const previous = lumine.config.get("core.customFileTypes");

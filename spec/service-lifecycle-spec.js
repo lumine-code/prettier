@@ -27,6 +27,36 @@ describe("Prettier service lifecycle", () => {
     edge.dispose();
   });
 
+  it("clears shared diagnostics once per path or grammar change and only on the last close", async () => {
+    const editor = await lumine.workspace.open();
+    const buffer = editor.getBuffer();
+    buffer.setPath(__filename);
+    const split = editor.copy();
+    lumine.workspace.getActivePane().splitRight({ items: [split] });
+    const linter = { dispose() {}, setMessages: jasmine.createSpy("messages") };
+    const edge = main.consumeLinterRegistry(() => linter);
+    try {
+      const grammar = editor.getGrammar();
+      editor.setGrammar(lumine.grammars.nullGrammar);
+      expect(linter.setMessages).toHaveBeenCalledOnceWith(__filename, []);
+      editor.setGrammar(grammar);
+      linter.setMessages.calls.reset();
+
+      const renamed = __filename + ".renamed";
+      buffer.setPath(renamed);
+      expect(linter.setMessages).toHaveBeenCalledOnceWith(__filename, []);
+      linter.setMessages.calls.reset();
+      editor.destroy();
+      expect(linter.setMessages).not.toHaveBeenCalled();
+      split.destroy();
+      expect(linter.setMessages).toHaveBeenCalledOnceWith(renamed, []);
+    } finally {
+      edge.dispose();
+      if (!editor.isDestroyed()) editor.destroy();
+      if (!split.isDestroyed()) split.destroy();
+    }
+  });
+
   it("removes the executor edge without discarding a newer registration", async () => {
     const first = main.consumeCodeFormatExecutor({ formatEditor: () => Promise.resolve(true) });
     const secondService = { formatEditor: jasmine.createSpy("formatEditor").and.resolveTo(true) };
