@@ -119,7 +119,7 @@
     }
   },
   "dependencies": {
-    "ignore": "7.0.17",
+    "ignore": "7.0.18",
     "picomatch": "^4.0.7",
     "prettier-bundled": "npm:prettier@^3.10.2"
   },
