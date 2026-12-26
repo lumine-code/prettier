@@ -1,23 +1,26 @@
+const { describe, it } = require("node:test");
+const assert = require("node:assert/strict");
 const path = require("path");
 
-const { someGlobsMatchFilePath, isPresent, getDirFromFilePath } = require("../lib/general");
+const { someGlobsMatchFilePath, isPresent, getDirFromFilePath } = require("../../lib/general");
 
 describe("prettier glob matching", () => {
   it("matches a glob against a path built with the platform separator", () => {
     const filePath = ["", "proj", "dist", "bundle.js"].join(path.sep);
 
-    expect(someGlobsMatchFilePath(["**/dist/**"], filePath)).toBe(true);
+    assert.equal(someGlobsMatchFilePath(["**/dist/**"], filePath), true);
   });
 
   it("matches a glob against a forward-slash path on any platform", () => {
-    expect(someGlobsMatchFilePath(["**/dist/**"], "/proj/dist/bundle.js")).toBe(true);
+    assert.equal(someGlobsMatchFilePath(["**/dist/**"], "/proj/dist/bundle.js"), true);
   });
 
   // The regression that made this spec worth writing: `picomatch.isMatch` is the
   // raw matcher and does not normalize separators, so a Windows path silently
   // stopped matching when minimatch was replaced.
   it("matches a glob against a backslash path", () => {
-    expect(someGlobsMatchFilePath(["**/dist/**"], "C:\\proj\\dist\\bundle.js")).toBe(
+    assert.equal(
+      someGlobsMatchFilePath(["**/dist/**"], "C:\\proj\\dist\\bundle.js"),
       process.platform === "win32",
     );
   });
@@ -25,28 +28,28 @@ describe("prettier glob matching", () => {
   it("matches on the basename alone", () => {
     const filePath = ["", "proj", "src", "index.js"].join(path.sep);
 
-    expect(someGlobsMatchFilePath(["index.js"], filePath)).toBe(true);
+    assert.equal(someGlobsMatchFilePath(["index.js"], filePath), true);
   });
 
   it("does not match an unrelated glob", () => {
-    expect(someGlobsMatchFilePath(["**/build/**"], "/proj/dist/bundle.js")).toBe(false);
+    assert.equal(someGlobsMatchFilePath(["**/build/**"], "/proj/dist/bundle.js"), false);
   });
 
   it("reports no match for an absent path", () => {
-    expect(someGlobsMatchFilePath(["**"], "")).toBe(false);
-    expect(someGlobsMatchFilePath(["**"], undefined)).toBe(false);
+    assert.equal(someGlobsMatchFilePath(["**"], ""), false);
+    assert.equal(someGlobsMatchFilePath(["**"], undefined), false);
   });
 
   it("reports presence of values and lengths", () => {
-    expect(isPresent("a")).toBe(true);
-    expect(isPresent("")).toBe(false);
-    expect(isPresent(undefined)).toBe(false);
+    assert.equal(isPresent("a"), true);
+    assert.equal(isPresent(""), false);
+    assert.equal(isPresent(undefined), false);
   });
 
   it("takes the directory of a file path", () => {
     const filePath = ["", "proj", "src", "index.js"].join(path.sep);
 
-    expect(getDirFromFilePath(filePath)).toBe(["", "proj", "src"].join(path.sep));
-    expect(getDirFromFilePath("")).toBe(undefined);
+    assert.equal(getDirFromFilePath(filePath), ["", "proj", "src"].join(path.sep));
+    assert.equal(getDirFromFilePath(""), undefined);
   });
 });
