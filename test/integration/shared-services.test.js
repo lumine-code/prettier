@@ -1,3 +1,6 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -13,10 +16,10 @@ describe("Prettier shared service ownership", () => {
   function dispatchSelected() {
     return lumine.commands.dispatch(tree.element, "prettier:format-selected");
   }
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     const textGrammarPackage = await lumine.packages.activatePackage("language-text");
     await textGrammarPackage.resourceLoadPromise;
-    jasmine.attachToDOM(lumine.workspace.getElement());
+    globalThis.attachToDOM(lumine.workspace.getElement());
     directory = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "prettier-service-")));
     file = path.join(directory, "selected.js");
     fs.writeFileSync(file, "const sample=1;");
@@ -25,7 +28,7 @@ describe("Prettier shared service ownership", () => {
     providers = [];
     tasks = [];
     // Replace the outer file-writing Task before any activation or command.
-    spyOn(Task, "once").and.callFake((_worker, projects) => {
+    t.mock.method(Task, "once", (_worker, projects) => {
       tasks.push(projects);
       return { childProcess: { once() {} }, on: () => new Disposable(), terminate() {} };
     });
@@ -47,7 +50,7 @@ describe("Prettier shared service ownership", () => {
     if (path.isAbsolute(relative) || relative === ".." || relative.startsWith(`..${path.sep}`)) {
       throw new Error("Unsafe service fixture cleanup");
     }
-    expect(fs.readFileSync(file, "utf8")).toBe("const sample=1;");
+    assert.equal(fs.readFileSync(file, "utf8"), "const sample=1;");
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
@@ -57,8 +60,8 @@ describe("Prettier shared service ownership", () => {
     provide("tree-view.selection", api);
     first.dispose();
     await dispatchSelected();
-    expect(tasks.length).toBe(1);
-    expect(tasks[0]?.[0].files).toEqual([file]);
+    assert.equal(tasks.length, 1);
+    assert.deepEqual(tasks[0]?.[0].files, [file]);
   });
 
   it("restores the older live tree selector when the newest edge retires", async () => {
@@ -66,7 +69,7 @@ describe("Prettier shared service ownership", () => {
     const newer = provide("tree-view.selection", { selectedPaths: () => [] });
     newer.dispose();
     await dispatchSelected();
-    expect(tasks.length).toBe(1);
+    assert.equal(tasks.length, 1);
   });
 
   it("keeps the real busy registry available after a shared payload edge retires", async () => {
@@ -75,29 +78,38 @@ describe("Prettier shared service ownership", () => {
     provide("busy-signal", api);
     first.dispose();
     await dispatchSelected();
-    expect(tasks.length).toBe(1);
-    expect(
+    assert.equal(tasks.length, 1);
+    assert.equal(
       busyMain.instance.registry
         .getTilesActive()
         .some((entry) => entry.title.includes("prettier: Formatting")),
-    ).toBe(true);
+      true,
+    );
   });
 
-  it("restores the older real executor when its replacement edge retires", async () => {
+  it("restores the older real executor when its replacement edge retires", async (t) => {
     const editor = await lumine.workspace.open();
     editor.getBuffer().setPath(file);
     const older = formatter.provideCodeFormatExecutor();
     const newer = formatter.provideCodeFormatExecutor();
     // The actual frozen service objects are used; mock their common outer edit boundary.
-    spyOn(formatter.manager, "formatEditor").and.resolveTo(true);
+    t.mock.method(formatter.manager, "formatEditor", async () => true);
     provide("code-format.executor", older);
     const latest = provide("code-format.executor", newer);
     latest.dispose();
     await lumine.commands.dispatch(editor.element, "prettier:format");
-    expect(formatter.manager.formatEditor).toHaveBeenCalledWith(editor, {
-      provider: "prettier",
-      reason: "manual",
-    });
+    assert.ok(
+      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
+        formatter.manager.formatEditor.mock.calls,
+        [
+          editor,
+          {
+            provider: "prettier",
+            reason: "manual",
+          },
+        ],
+      ),
+    );
     editor.destroy();
   });
 
@@ -112,10 +124,10 @@ describe("Prettier shared service ownership", () => {
       { message: "Fixture error", loc: { line: 1, column: 1 } },
       { path: file },
     );
-    expect(delegate.getMessages().length).toBe(1);
+    assert.equal(delegate.getMessages().length, 1);
     provide("linter.registry", api);
-    expect(linterInterface.get()).toBe(delegate);
-    expect(linterInterface.get().getMessages().length).toBe(1);
+    assert.equal(linterInterface.get(), delegate);
+    assert.equal(linterInterface.get().getMessages().length, 1);
   });
 
   it("restores the most recent surviving selection edge in A-B-A order", async () => {
@@ -125,10 +137,10 @@ describe("Prettier shared service ownership", () => {
     const latest = provide("tree-view.selection", a);
     latest.dispose();
     await dispatchSelected();
-    expect(tasks.length).toBe(0);
+    assert.ok(tasks.length === 0);
     b.dispose();
     await dispatchSelected();
-    expect(tasks.length).toBe(1);
+    assert.equal(tasks.length, 1);
   });
 
   it("does not publish a staged old indie delegate over a reentrant replacement activation", () => {
@@ -146,8 +158,8 @@ describe("Prettier shared service ownership", () => {
       replacement = linterInterface.get();
       return retired;
     });
-    expect(linterInterface.get()).toBe(replacement);
-    expect(replacement.subscriptions.disposed).toBe(false);
+    assert.equal(linterInterface.get(), replacement);
+    assert.equal(replacement.subscriptions.disposed, false);
     lease.dispose();
   });
 });

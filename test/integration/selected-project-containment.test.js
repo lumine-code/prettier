@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -28,8 +30,8 @@ describe("Prettier selected project containment", () => {
     );
   }
 
-  beforeEach(async () => {
-    jasmine.attachToDOM(lumine.views.getView(lumine.workspace));
+  beforeEach(async (t) => {
+    globalThis.attachToDOM(lumine.views.getView(lumine.workspace));
     directory = fs.realpathSync.native(
       fs.mkdtempSync(path.join(os.tmpdir(), "prettier-containment-")),
     );
@@ -44,10 +46,10 @@ describe("Prettier selected project containment", () => {
     tree = treePackage.mainModule.getTreeViewInstance();
     const pack = await lumine.packages.activatePackage("prettier");
     log = require(path.join(pack.path, "lib/log"));
-    spyOn(log, "log").and.callThrough();
+    t.mock.method(log, "log");
     providers = [];
     calls = [];
-    spyOn(Task, "once").and.callFake((_worker, projects) => {
+    t.mock.method(Task, "once", (_worker, projects) => {
       calls.push(projects);
       return {
         terminate() {},
@@ -73,22 +75,22 @@ describe("Prettier selected project containment", () => {
 
   it("accepts a real tree-view selection beneath a legitimate two-dot child", async () => {
     await tree.revealPath(filePath, { show: true });
-    expect(tree.selectedPaths()).toEqual([filePath]);
+    assert.deepEqual(tree.selectedPaths(), [filePath]);
     const original = fs.readFileSync(filePath, "utf8");
     await dispatchSelected();
-    expect(calls.length).toBe(1);
-    expect(calls[0]?.[0].projectPath).toBe(projectPath);
-    expect(calls[0]?.[0].files).toEqual([filePath]);
-    expect(fs.readFileSync(filePath, "utf8")).toBe(original);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.[0].projectPath, projectPath);
+    assert.deepEqual(calls[0]?.[0].files, [filePath]);
+    assert.equal(fs.readFileSync(filePath, "utf8"), original);
   });
 
   it("accepts the real selected project root itself", async () => {
     await tree.revealPath(projectPath, { show: true });
-    expect(tree.selectedPaths()).toEqual([projectPath]);
+    assert.deepEqual(tree.selectedPaths(), [projectPath]);
     await dispatchSelected();
-    expect(calls.length).toBe(1);
-    expect(calls[0]?.[0].projectPath).toBe(projectPath);
-    expect(calls[0]?.[0].files).toEqual([filePath]);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0]?.[0].projectPath, projectPath);
+    assert.deepEqual(calls[0]?.[0].files, [filePath]);
   });
 
   for (const name of ["parent", "parent-file", "sibling"]) {
@@ -104,26 +106,24 @@ describe("Prettier selected project containment", () => {
       }
       selection(target);
       await dispatchSelected();
-      expect(lumine.commands.canDispatch(tree.element, "prettier:format-selected")).toBe(false);
-      expect(log.log).not.toHaveBeenCalled();
-      expect(calls).toEqual([]);
+      assert.equal(lumine.commands.canDispatch(tree.element, "prettier:format-selected"), false);
+      assert.equal(log.log.mock.callCount(), 0);
+      assert.deepEqual(calls, []);
     });
   }
 
   if (process.platform === "win32") {
-    it("rejects an absolute native relative path to another drive", async () => {
+    it("rejects an absolute native relative path to another drive", async (t) => {
       const currentDrive = path.parse(projectPath).root.charAt(0).toUpperCase();
       const otherDrive = currentDrive === "D" ? "C" : "D";
       const target = `${otherDrive}:\\__lumine_parent_guard_probe__\\outside.js`;
       const exists = fs.existsSync.bind(fs);
-      spyOn(fs, "existsSync").and.callFake(
-        (candidate) => candidate === target || exists(candidate),
-      );
+      t.mock.method(fs, "existsSync", (candidate) => candidate === target || exists(candidate));
       selection(target);
       await dispatchSelected();
-      expect(lumine.commands.canDispatch(tree.element, "prettier:format-selected")).toBe(false);
-      expect(log.log).not.toHaveBeenCalled();
-      expect(calls).toEqual([]);
+      assert.equal(lumine.commands.canDispatch(tree.element, "prettier:format-selected"), false);
+      assert.equal(log.log.mock.callCount(), 0);
+      assert.deepEqual(calls, []);
     });
   }
 });

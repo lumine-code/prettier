@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -6,10 +8,9 @@ describe("Prettier worker service", () => {
   let workerService, directory, enginePath;
 
   beforeEach(async () => {
-    jasmine.useRealClock();
-    await lumine.packages.activatePackage(path.resolve(__dirname, ".."));
+    await lumine.packages.activatePackage(path.resolve(__dirname, "../.."));
     // Lifecycle specs unload package modules; acquire the current generation.
-    workerService = require("../lib/prettier-service");
+    workerService = require("../../lib/prettier-service");
     workerService.terminate();
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "prettier-worker-spec-"));
     enginePath = path.join(directory, "engine.cjs");
@@ -78,27 +79,28 @@ module.exports = {
       .format("disconnect", { filepath: pidFile })
       .catch((error) => error);
 
-    expect((await Promise.all([waiting, disconnecting])).map((error) => error.message)).toEqual([
-      "Prettier worker disconnected.",
-      "Prettier worker disconnected.",
-    ]);
+    assert.deepEqual(
+      (await Promise.all([waiting, disconnecting])).map((error) => error.message),
+      ["Prettier worker disconnected.", "Prettier worker disconnected."],
+    );
     const [replacement] = await Promise.all([
       engine.format("replacement", {}),
       waitForProcessExit(pidFile),
     ]);
-    expect(replacement).toBe("formatted: replacement");
+    assert.equal(replacement, "formatted: replacement");
   });
 
   it("retires an idle worker that disconnects while it is still running", async () => {
     const engine = workerService.createPrettierService(enginePath);
     const trigger = path.join(directory, "disconnect");
-    expect(await engine.format("disconnect-when-idle", { filepath: trigger })).toBe(
+    assert.equal(
+      await engine.format("disconnect-when-idle", { filepath: trigger }),
       "formatted: disconnect-when-idle",
     );
 
     fs.writeFileSync(trigger, "disconnect");
     await waitForProcessExit(trigger + ".pid");
-    expect(await engine.format("replacement", {})).toBe("formatted: replacement");
+    assert.equal(await engine.format("replacement", {}), "formatted: replacement");
   });
 
   it("abandons an executing request promptly when aborted and keeps later requests usable", async () => {
@@ -115,8 +117,8 @@ module.exports = {
     const reason = new Error("Request was superseded.");
     controller.abort(reason);
 
-    expect(await outcome).toBe(reason);
-    expect(await engine.format("next", {})).toBe("formatted: next");
+    assert.equal(await outcome, reason);
+    assert.equal(await engine.format("next", {}), "formatted: next");
   });
 
   it("terminates CPU-bound cancelled work before starting a replacement engine", async () => {
@@ -136,8 +138,8 @@ module.exports = {
       .catch((error) => error);
     await conditionPromise(() => fs.existsSync(marker));
     controller.abort(new Error("cancelled spin"));
-    expect((await outcome).message).toBe("cancelled spin");
-    expect(await engine.format("next", {})).toBe("ready: next");
+    assert.equal((await outcome).message, "cancelled spin");
+    assert.equal(await engine.format("next", {}), "ready: next");
   });
 
   it("checks input and result budgets on both sides of IPC and recovers", async () => {
@@ -148,29 +150,35 @@ module.exports = {
     }};`,
     );
     const engine = workerService.createPrettierService(enginePath);
-    await expectAsync(engine.format("x".repeat(8 * 1024 * 1024 + 1), {})).toBeRejectedWithError(
-      /budget/,
+    await assert.rejects(
+      engine.format("x".repeat(8 * 1024 * 1024 + 1), {}),
+      (error) => error instanceof Error && /budget/.test(error.message),
     );
     const error = await engine.format("large-output", {}).catch((failure) => failure);
-    expect(error.code).toBe("ERR_PRETTIER_BUDGET");
-    expect(await engine.format("next", {})).toBe("next");
+    assert.equal(error.code, "ERR_PRETTIER_BUDGET");
+    assert.equal(await engine.format("next", {}), "next");
   });
 
-  it("rejects sparse giant arrays, accessor config and escaped aggregate expansion before IPC", async () => {
+  it("rejects sparse giant arrays, accessor config and escaped aggregate expansion before IPC", async (t) => {
     const engine = workerService.createPrettierService(enginePath);
-    await expectAsync(engine.format("small", { list: new Array(600000000) })).toBeRejectedWithError(
-      /budget/,
+    await assert.rejects(
+      engine.format("small", { list: new Array(600000000) }),
+      (error) => error instanceof Error && /budget/.test(error.message),
     );
-    const get = jasmine.createSpy("getter").and.throwError("should not execute");
-    await expectAsync(
+    const get = t.mock.fn(() => {
+      throw new Error("should not execute");
+    });
+    await assert.rejects(
       engine.format("small", Object.defineProperty({}, "unsafe", { enumerable: true, get })),
-    ).toBeRejectedWithError(/getters/);
-    expect(get).not.toHaveBeenCalled();
+      (error) => error instanceof Error && /getters/.test(error.message),
+    );
+    assert.equal(get.mock.callCount(), 0);
     const part = "\u0000".repeat(4 * 1024 * 1024);
-    await expectAsync(
+    await assert.rejects(
       engine.format("small", { repeated: [part, part, part, part, part] }),
-    ).toBeRejectedWithError(/budget/);
-    expect(await engine.format("next", {})).toBe("formatted: next");
+      (error) => error instanceof Error && /budget/.test(error.message),
+    );
+    assert.equal(await engine.format("next", {}), "formatted: next");
   });
 
   it("rejects every outstanding request on termination and starts a clean replacement worker", async () => {
@@ -187,38 +195,45 @@ module.exports = {
     workerService.terminate();
     const next = engine.format("replacement", {});
 
-    expect((await Promise.all(outcomes)).map((error) => error?.message)).toEqual([
-      "Prettier worker terminated.",
-      "Prettier worker terminated.",
-    ]);
-    expect(await next).toBe("formatted: replacement");
+    assert.deepEqual(
+      (await Promise.all(outcomes)).map((error) => error?.message),
+      ["Prettier worker terminated.", "Prettier worker terminated."],
+    );
+    assert.equal(await next, "formatted: replacement");
   });
 
-  it("rejects hidden indexed getters and inherited array serializers before native IPC", async () => {
+  it("rejects hidden indexed getters and inherited array serializers before native IPC", async (t) => {
     const engine = workerService.createPrettierService(enginePath);
-    const getter = jasmine
-      .createSpy("hidden indexed getter")
-      .and.throwError("Native getter executed");
+    const getter = t.mock.fn(() => {
+      throw new Error("Native getter executed");
+    });
     const array = [];
     Object.defineProperty(array, "0", { get: getter, enumerable: false });
-    await expectAsync(engine.format("small", { array })).toBeRejectedWithError(/getters/);
-    expect(getter).not.toHaveBeenCalled();
-    const serializer = jasmine
-      .createSpy("inherited toJSON")
-      .and.throwError("Native serializer executed");
+    await assert.rejects(
+      engine.format("small", { array }),
+      (error) => error instanceof Error && /getters/.test(error.message),
+    );
+    assert.equal(getter.mock.callCount(), 0);
+    const serializer = t.mock.fn(() => {
+      throw new Error("Native serializer executed");
+    });
     const inherited = [];
     Object.setPrototypeOf(inherited, { toJSON: serializer });
-    await expectAsync(engine.format("small", { inherited })).toBeRejectedWithError(/plain JSON/);
-    expect(serializer).not.toHaveBeenCalled();
+    await assert.rejects(
+      engine.format("small", { inherited }),
+      (error) => error instanceof Error && /plain JSON/.test(error.message),
+    );
+    assert.equal(serializer.mock.callCount(), 0);
     const large = [];
     Object.defineProperty(large, "0", {
       value: "\u0000".repeat(4 * 1024 * 1024),
       enumerable: false,
     });
-    await expectAsync(
+    await assert.rejects(
       engine.format("small", { repeated: [large, large, large, large, large] }),
-    ).toBeRejectedWithError(/budget/);
-    expect(await engine.format("next", {})).toBe("formatted: next");
+      (error) => error instanceof Error && /budget/.test(error.message),
+    );
+    assert.equal(await engine.format("next", {}), "formatted: next");
   });
 
   it("retains the real parser error location across worker IPC and still formats the next request", async () => {
@@ -228,12 +243,12 @@ module.exports = {
       (failure) => failure,
     );
 
-    expect(error instanceof Error).toBe(true);
-    expect(error.name).toBe("SyntaxError");
-    expect(error.loc.start.line).toBe(1);
-    expect(typeof error.loc.start.column).toBe("number");
-    expect(error.message).toContain("Unexpected token");
-    expect(await engine.format("const value=1", { parser: "babel" })).toBe("const value = 1;\n");
+    assert.equal(error instanceof Error, true);
+    assert.equal(error.name, "SyntaxError");
+    assert.equal(error.loc.start.line, 1);
+    assert.equal(typeof error.loc.start.column, "number");
+    assert.ok(error.message.includes("Unexpected token"));
+    assert.equal(await engine.format("const value=1", { parser: "babel" }), "const value = 1;\n");
   });
 
   it("shares an ESM engine's asynchronous initialization across simultaneous requests", async () => {
@@ -249,19 +264,19 @@ export async function format(source) { return "esm: " + source; }
 `,
     );
     const engine = workerService.createPrettierService(enginePath);
-    expect(await Promise.all([engine.format("one", {}), engine.format("two", {})])).toEqual([
+    assert.deepEqual(await Promise.all([engine.format("one", {}), engine.format("two", {})]), [
       "esm: one",
       "esm: two",
     ]);
-    expect(fs.readFileSync(marker, "utf8")).toBe("initialized\n");
+    assert.equal(fs.readFileSync(marker, "utf8"), "initialized\n");
   });
 
   it("recovers from a missing engine after the project provides it", async () => {
     const missing = path.join(directory, "installed-later.mjs");
     const engine = workerService.createPrettierService(missing);
-    await expectAsync(engine.format("before", {})).toBeRejected();
+    await assert.rejects(engine.format("before", {}));
     fs.writeFileSync(missing, 'export default { format: source => "installed: " + source };');
-    expect(await engine.format("after", {})).toBe("installed: after");
+    assert.equal(await engine.format("after", {}), "installed: after");
   });
 
   it("settles cancellation while an ESM engine is still initializing", async () => {
@@ -283,8 +298,8 @@ export default { format: source => "ready: " + source };
     await conditionPromise(() => fs.existsSync(started));
     const reason = new Error("Formatting was cancelled during engine initialization.");
     controller.abort(reason);
-    expect(await pending).toBe(reason);
+    assert.equal(await pending, reason);
     fs.writeFileSync(ready, "ready");
-    expect(await engine.format("next", {})).toBe("ready: next");
+    assert.equal(await engine.format("next", {}), "ready: next");
   });
 });

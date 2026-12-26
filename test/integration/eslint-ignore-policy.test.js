@@ -1,3 +1,5 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -5,13 +7,13 @@ const path = require("node:path");
 describe("Prettier .eslintignore eligibility", () => {
   let directory, temporaryRoot, editor, originalPaths, createFormatProvider;
 
-  beforeEach(async () => {
+  beforeEach(async (t) => {
     const textGrammarPackage = await lumine.packages.activatePackage("language-text");
     await textGrammarPackage.resourceLoadPromise;
-    jasmine.useRealClock();
+
     for (const method of ["openPath", "openExternal", "openApplication", "showItemInFolder"])
-      spyOn(lumine.shell, method).and.returnValue(Promise.resolve());
-    spyOn(lumine.application, "openWindow").and.returnValue(Promise.resolve());
+      t.mock.method(lumine.shell, method, async () => {});
+    t.mock.method(lumine.application, "openWindow", async () => {});
     temporaryRoot = fs.realpathSync.native(os.tmpdir());
     directory = fs.realpathSync.native(
       fs.mkdtempSync(path.join(temporaryRoot, "prettier-ignore-policy-")),
@@ -19,7 +21,7 @@ describe("Prettier .eslintignore eligibility", () => {
     originalPaths = lumine.project.getPaths();
     lumine.project.setPaths([directory]);
     await lumine.packages.activatePackage("prettier");
-    ({ createFormatProvider } = require("../lib/format-provider"));
+    ({ createFormatProvider } = require("../../lib/format-provider"));
     lumine.config.set("prettier.requireProjectDependency", false);
     lumine.config.set("prettier.requireConfig", false);
     lumine.config.set("prettier.useGlobalPrettier", false);
@@ -28,7 +30,7 @@ describe("Prettier .eslintignore eligibility", () => {
 
   afterEach(() => {
     editor?.destroy();
-    require("../lib/prettier-service").terminate();
+    require("../../lib/prettier-service").terminate();
     lumine.project.setPaths(originalPaths);
     const relative = path.relative(temporaryRoot, fs.realpathSync.native(directory));
     if (
@@ -58,14 +60,14 @@ describe("Prettier .eslintignore eligibility", () => {
   }
 
   it("allows a file re-included by a later negative rule", async () => {
-    expect(await eligible("keep.js", "*.js\n!keep.js\n")).toBe(true);
+    assert.equal(await eligible("keep.js", "*.js\n!keep.js\n"), true);
   });
 
   it("keeps unrelated files eligible when an exception names a different file", async () => {
-    expect(await eligible("ordinary.js", "generated.js\n!keep.js\n")).toBe(true);
+    assert.equal(await eligible("ordinary.js", "generated.js\n!keep.js\n"), true);
   });
 
   it("still declines a file matched by the positive ignore rule", async () => {
-    expect(await eligible("generated.js", "generated.js\n!keep.js\n")).toBe(false);
+    assert.equal(await eligible("generated.js", "generated.js\n!keep.js\n"), false);
   });
 });
