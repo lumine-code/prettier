@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const path = require("path");
 const { TextBuffer } = require("lumine");
 
@@ -142,7 +141,7 @@ describe("Prettier formatting provider", () => {
     assert.equal(result.text, target);
     assert.equal(applyToCopy(source, result.edits), target);
     assert.equal(result.isCurrent(), true);
-    assert.ok(onSuccess.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [request])));
+    globalThis.assertCalledWith(onSuccess, request);
     assert.equal(editor.getText(), source);
     assert.deepEqual(editor.getSelectedBufferRanges(), selections);
     assert.equal(write.mock.callCount(), 0);
@@ -156,7 +155,7 @@ describe("Prettier formatting provider", () => {
     const request = snapshot();
     assert.equal(await provider.canFormat(editor, request), true);
     assert.deepEqual(await provider.formatEntireFile(editor, request), []);
-    assert.ok(onSuccess.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [request])));
+    globalThis.assertCalledWith(onSuccess, request);
     assert.equal(engine.getFileInfo.mock.callCount(), 1);
     assert.equal(engine.resolveConfig.mock.callCount(), 1);
     assert.equal(engine.getFileInfo.mock.calls.at(-1).arguments[2], request.signal);
@@ -241,13 +240,11 @@ describe("Prettier formatting provider", () => {
       .formatEditor(editor, { provider: "prettier" });
     assert.equal(handled, true);
     assert.deepEqual(
-      engine.format.mock.calls.map((call) => call.arguments).map(([text]) => text),
+      globalThis.callArgs(engine.format).map(([text]) => text),
       [source, source, source],
     );
     assert.deepEqual(
-      engine.format.mock.calls
-        .map((call) => call.arguments)
-        .map(([, options]) => options.rangeStart),
+      globalThis.callArgs(engine.format).map(([, options]) => options.rangeStart),
       [0, 14, 28],
     );
     assert.equal(onSuccess.mock.callCount(), 1);
@@ -373,9 +370,7 @@ describe("Prettier formatting provider", () => {
       provider.formatEntireFile(editor, request),
       (error) => error instanceof Error && error.message === "Parse failure",
     );
-    assert.ok(
-      onError.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [error, request])),
-    );
+    globalThis.assertCalledWith(onError, error, request);
     assert.equal(onSuccess.mock.callCount(), 0);
   });
 

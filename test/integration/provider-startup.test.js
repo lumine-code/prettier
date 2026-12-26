@@ -35,18 +35,11 @@ describe("Prettier provider startup", () => {
     assert.deepEqual(await file.formatEntireFile(editor, request), []);
     assert.deepEqual(await range.formatCode(editor, selection, request), []);
     assert.equal(factory.mock.callCount(), 1);
-    assert.deepEqual(
-      implementation.canFormat.mock.calls.map((call) => call.arguments),
-      [[editor, request]],
-    );
-    assert.deepEqual(
-      implementation.formatEntireFile.mock.calls.map((call) => call.arguments),
-      [[editor, request]],
-    );
-    assert.deepEqual(
-      implementation.formatCode.mock.calls.map((call) => call.arguments),
-      [[editor, selection, request]],
-    );
+    assert.deepEqual(globalThis.callArgs(implementation.canFormat), [[editor, request]]);
+    assert.deepEqual(globalThis.callArgs(implementation.formatEntireFile), [[editor, request]]);
+    assert.deepEqual(globalThis.callArgs(implementation.formatCode), [
+      [editor, selection, request],
+    ]);
   });
 
   it("does not start a retired formatter when an old provider is called after reactivation", async () => {

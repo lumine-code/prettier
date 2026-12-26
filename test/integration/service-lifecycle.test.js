@@ -1,6 +1,5 @@
 const { describe, beforeEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 describe("Prettier service lifecycle", () => {
   let main;
   beforeEach(async () => {
@@ -24,19 +23,9 @@ describe("Prettier service lifecycle", () => {
     const edge = main.consumeLinterRegistry(() => linter);
     const changedPath = __filename + ".renamed";
     editor.getBuffer().setPath(changedPath);
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        linter.setMessages.mock.calls,
-        [__filename, []],
-      ),
-    );
+    globalThis.assertCalledWith(linter.setMessages, __filename, []);
     editor.destroy();
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        linter.setMessages.mock.calls,
-        [changedPath, []],
-      ),
-    );
+    globalThis.assertCalledWith(linter.setMessages, changedPath, []);
     edge.dispose();
   });
 
@@ -51,27 +40,18 @@ describe("Prettier service lifecycle", () => {
     try {
       const grammar = editor.getGrammar();
       editor.setGrammar(lumine.grammars.nullGrammar);
-      assert.deepEqual(
-        linter.setMessages.mock.calls.map((call) => call.arguments),
-        [[__filename, []]],
-      );
+      assert.deepEqual(globalThis.callArgs(linter.setMessages), [[__filename, []]]);
       editor.setGrammar(grammar);
       linter.setMessages.mock.resetCalls();
 
       const renamed = __filename + ".renamed";
       buffer.setPath(renamed);
-      assert.deepEqual(
-        linter.setMessages.mock.calls.map((call) => call.arguments),
-        [[__filename, []]],
-      );
+      assert.deepEqual(globalThis.callArgs(linter.setMessages), [[__filename, []]]);
       linter.setMessages.mock.resetCalls();
       editor.destroy();
       assert.equal(linter.setMessages.mock.callCount(), 0);
       split.destroy();
-      assert.deepEqual(
-        linter.setMessages.mock.calls.map((call) => call.arguments),
-        [[renamed, []]],
-      );
+      assert.deepEqual(globalThis.callArgs(linter.setMessages), [[renamed, []]]);
     } finally {
       edge.dispose();
       if (!editor.isDestroyed()) editor.destroy();
@@ -89,18 +69,10 @@ describe("Prettier service lifecycle", () => {
     const target = editor.element;
     lumine.commands.dispatch(target, "prettier:format");
     await Promise.resolve();
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        secondService.formatEditor.mock.calls,
-        [
-          editor,
-          {
-            provider: "prettier",
-            reason: "manual",
-          },
-        ],
-      ),
-    );
+    globalThis.assertCalledWith(secondService.formatEditor, editor, {
+      provider: "prettier",
+      reason: "manual",
+    });
     second.dispose();
     assert.equal(lumine.commands.dispatch(target, "prettier:format"), null);
     assert.equal(secondService.formatEditor.mock.callCount(), 1);

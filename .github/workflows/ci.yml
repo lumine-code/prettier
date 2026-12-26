@@ -70,6 +70,10 @@ jobs:
       - name: Install package dependencies
         working-directory: prettier
         run: npm ci --ignore-scripts
+      - name: Check file writes and reads on this platform
+        if: runner.os != 'Linux'
+        working-directory: prettier
+        run: npm run test:unit
       - name: Install declared spec packages
         run: node lumine/script/install-spec-packages.js --package prettier --home "$RUNNER_TEMP/lumine-spec-home" --github-env "$GITHUB_ENV"
       - name: Install editor dependencies

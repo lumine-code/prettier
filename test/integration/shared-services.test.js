@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
@@ -98,18 +97,10 @@ describe("Prettier shared service ownership", () => {
     const latest = provide("code-format.executor", newer);
     latest.dispose();
     await lumine.commands.dispatch(editor.element, "prettier:format");
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        formatter.manager.formatEditor.mock.calls,
-        [
-          editor,
-          {
-            provider: "prettier",
-            reason: "manual",
-          },
-        ],
-      ),
-    );
+    globalThis.assertCalledWith(formatter.manager.formatEditor, editor, {
+      provider: "prettier",
+      reason: "manual",
+    });
     editor.destroy();
   });
 
@@ -137,7 +128,7 @@ describe("Prettier shared service ownership", () => {
     const latest = provide("tree-view.selection", a);
     latest.dispose();
     await dispatchSelected();
-    assert.ok(tasks.length === 0);
+    assert.equal(tasks.length, 0);
     b.dispose();
     await dispatchSelected();
     assert.equal(tasks.length, 1);
