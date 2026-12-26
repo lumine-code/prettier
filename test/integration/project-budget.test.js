@@ -18,15 +18,14 @@ describe("Prettier project payload budgets", () => {
   it("cancels streaming collection before returning a partial oversized plan", async (t) => {
     const { createCollectionBudget } = require("../../lib/project-budget");
     const collector = require("../../lib/collect-project-files");
-    const fs = require("node:fs");
-    t.mock.method(fs, "statSync", () => ({ isDirectory: () => true }));
+    const root = globalThis.createTempDirectory("prettier-budget-");
     const cancel = t.mock.fn();
     t.mock.method(lumine.project, "crawl", (options) => {
       options.didFindPaths(["one.js", "two.js", "three.js"]);
       return Object.assign(Promise.resolve(), { cancel });
     });
     await assert.rejects(
-      collector(["root"], false, { budget: createCollectionBudget({ maxFiles: 2 }) }),
+      collector([root], false, { budget: createCollectionBudget({ maxFiles: 2 }) }),
       (error) => error instanceof Error && /budget/.test(error.message),
     );
     assert.ok(cancel.mock.callCount() > 0);

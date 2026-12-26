@@ -93,6 +93,34 @@ describe("Prettier selected project containment", () => {
     assert.deepEqual(calls[0]?.[0].files, [filePath]);
   });
 
+  it("groups nested selections once in project order without probing them synchronously", async (t) => {
+    const child = path.dirname(filePath);
+    const other = path.join(projectPath, "next.js");
+    fs.writeFileSync(other, "const next = true;");
+    const paths = [other, filePath, other, path.join(projectPath, "missing.js")];
+    t.mock.method(lumine.project, "getPaths", () => [projectPath, child]);
+    providers.push(
+      lumine.packages.serviceHub.provide("tree-view.selection", "1.0.0", {
+        selectedPaths: () => paths,
+        getSelectionSnapshot: () => ({ count: paths.length, paths }),
+      }),
+    );
+    const synchronous = [];
+    for (const method of ["existsSync", "statSync"]) {
+      const bound = fs[method].bind(fs);
+      t.mock.method(fs, method, (file, ...args) => {
+        if (paths.includes(file)) synchronous.push(file);
+        return bound(file, ...args);
+      });
+    }
+    await dispatchSelected();
+    assert.deepEqual(synchronous, []);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].length, 1);
+    assert.equal(calls[0][0].projectPath, projectPath);
+    assert.deepEqual(calls[0][0].files, [other, filePath]);
+  });
+
   for (const name of ["parent", "parent-file", "sibling"]) {
     it(`rejects an existing ${name} selection before starting a formatting task`, async () => {
       let target = directory;
