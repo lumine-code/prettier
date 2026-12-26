@@ -14,15 +14,6 @@ describe("Prettier formatting provider", () => {
     projectPaths;
   const fixturePath = path.join(__dirname, "../../spec", "fixtures", "project", "messy.js");
 
-  const deferred = () => {
-    let resolve, reject;
-    const promise = new Promise((resolvePromise, rejectPromise) => {
-      resolve = resolvePromise;
-      reject = rejectPromise;
-    });
-    return { promise, resolve, reject };
-  };
-
   const snapshot = (options = {}) => {
     const text = editor.getText();
     const buffer = editor.getBuffer();
@@ -307,7 +298,7 @@ describe("Prettier formatting provider", () => {
   it("stops before worker requests when engine resolution finishes after cancellation", async () => {
     const controller = new AbortController();
     const request = snapshot({ signal: controller.signal });
-    const pending = deferred();
+    const pending = Promise.withResolvers();
     resolveEngine.mock.mockImplementation(() => pending.promise);
     const result = provider.canFormat(editor, request);
     controller.abort();
@@ -320,7 +311,7 @@ describe("Prettier formatting provider", () => {
   it("discards a stale formatting result before computing a diff", async (t) => {
     editor.setText("const  initial=1\n");
     const request = snapshot();
-    const pending = deferred();
+    const pending = Promise.withResolvers();
     engine.format.mock.mockImplementation(() => pending.promise);
     const diff = t.mock.method(editor.getBuffer(), "getChangesToText");
     assert.equal(await provider.canFormat(editor, request), true);
@@ -347,7 +338,7 @@ describe("Prettier formatting provider", () => {
   it("suppresses an aborted worker rejection and leaves the source alone", async () => {
     const controller = new AbortController();
     const request = snapshot({ signal: controller.signal });
-    const pending = deferred();
+    const pending = Promise.withResolvers();
     engine.format.mock.mockImplementation(() => pending.promise);
     assert.equal(await provider.canFormat(editor, request), true);
     const result = provider.formatEntireFile(editor, request);
