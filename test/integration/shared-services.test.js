@@ -134,23 +134,37 @@ describe("Prettier shared service ownership", () => {
     assert.equal(tasks.length, 1);
   });
 
-  it("does not publish a staged old indie delegate over a reentrant replacement activation", () => {
+  it("does not publish a staged old indie delegate over a reentrant replacement activation", (t) => {
     const api = linterMain.provideLinterRegistry();
     const linterInterface = require(
       path.join(lumine.packages.getActivePackage("prettier").path, "lib/linter-interface"),
     );
+    const retiredDestroyed = t.mock.fn();
+    const replacementDestroyed = t.mock.fn();
     let replacement, lease;
     provide("linter.registry", (options) => {
       const retired = api(options);
+      retired.onDidDestroy(retiredDestroyed);
       // Exercise opaque factory cleanup/reentry through the actual bootstrap and Indie factory.
       main.deactivate();
       main.activate();
       lease = main.consumeLinterRegistry(api);
       replacement = linterInterface.get();
+      replacement.onDidDestroy(replacementDestroyed);
       return retired;
     });
-    assert.equal(linterInterface.get(), replacement);
-    assert.equal(replacement.subscriptions.disposed, false);
-    lease.dispose();
+    try {
+      assert.equal(linterInterface.get(), replacement);
+      assert.equal(retiredDestroyed.mock.callCount(), 1);
+      assert.equal(replacementDestroyed.mock.callCount(), 0);
+      linterInterface.report(
+        { message: "Current diagnostic", loc: { line: 1, column: 1 } },
+        { path: file },
+      );
+      assert.equal(replacement.getMessages().length, 1);
+    } finally {
+      lease.dispose();
+    }
+    assert.equal(replacementDestroyed.mock.callCount(), 1);
   });
 });
