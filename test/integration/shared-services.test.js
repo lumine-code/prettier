@@ -71,6 +71,26 @@ describe("Prettier shared service ownership", () => {
     assert.equal(tasks.length, 1);
   });
 
+  it("does not start a stale format when the same selector is withdrawn and published again", async (t) => {
+    const api = {
+      getSelectionSnapshot: () => ({ paths: [file] }),
+      selectedPaths: t.mock.fn(() => {
+        original.dispose();
+        provide("tree-view.selection", api);
+        return [file];
+      }),
+    };
+    const original = provide("tree-view.selection", api);
+    await dispatchSelected();
+    assert.equal(api.selectedPaths.mock.callCount(), 1);
+    assert.equal(tasks.length, 0);
+
+    api.selectedPaths.mock.mockImplementation(() => [file]);
+    await dispatchSelected();
+    assert.equal(tasks.length, 1);
+    assert.deepEqual(tasks[0][0].files, [file]);
+  });
+
   it("keeps the real busy registry available after a shared payload edge retires", async () => {
     const api = busyMain.provideBusySignal();
     const first = provide("busy-signal", api);
