@@ -91,6 +91,25 @@ describe("Prettier shared service ownership", () => {
     assert.deepEqual(tasks[0][0].files, [file]);
   });
 
+  for (const stage of ["create", "add"]) {
+    it(`releases progress withdrawn in ${stage} without losing the format task`, async (t) => {
+      const handle = {
+        dispose: t.mock.fn(),
+        add: t.mock.fn(() => registration.dispose()),
+      };
+      const registration = provide("busy-signal", {
+        create() {
+          if (stage === "create") registration.dispose();
+          return handle;
+        },
+      });
+      await dispatchSelected();
+      assert.equal(tasks.length, 1);
+      assert.equal(handle.add.mock.callCount(), stage === "create" ? 0 : 1);
+      assert.equal(handle.dispose.mock.callCount(), 1);
+    });
+  }
+
   it("keeps the real busy registry available after a shared payload edge retires", async () => {
     const api = busyMain.provideBusySignal();
     const first = provide("busy-signal", api);
